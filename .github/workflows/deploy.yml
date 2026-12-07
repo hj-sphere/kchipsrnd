@@ -1,0 +1,65 @@
+# main 브랜치에 push하면 세 지사를 빌드해서 게이트와 함께 GitHub Pages에 배포한다
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # Actions 탭에서 버튼으로도 실행
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        site: [KE-SRCC, KU-SRCC, ETRI]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22 # 각 지사 ver.txt 기준
+          cache: yarn
+          cache-dependency-path: ${{ matrix.site }}/yarn.lock
+      - name: Build
+        working-directory: ${{ matrix.site }}
+        run: |
+          yarn install --frozen-lockfile
+          yarn build:prod
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.site }}
+          path: ${{ matrix.site }}/docs
+
+  assemble:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      # 지사별 결과물을 _site/지사폴더 에 모은다
+      - uses: actions/download-artifact@v4
+        with:
+          path: _site
+      - name: Add gate page
+        run: cp gate/index.html _site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: assemble
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
